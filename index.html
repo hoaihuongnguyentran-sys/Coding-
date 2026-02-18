@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Gemini Ultra Editor - AI & VietLang</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.36.1/min/vs/editor/editor.main.min.css">
+    <style>
+        :root {
+            --bg: #0d1117;
+            --accent: #238636;
+            --ai-color: #7c4dff;
+        }
+        body { margin: 0; background: var(--bg); color: #fff; font-family: sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        
+        /* Menu đa ngôn ngữ cuộn ngang cho điện thoại */
+        .tabs-wrapper { display: flex; background: #161b22; overflow-x: auto; white-space: nowrap; border-bottom: 1px solid #30363d; }
+        .tab-btn { padding: 10px 20px; border: none; background: none; color: #8b949e; cursor: pointer; font-size: 14px; }
+        .tab-btn.active { color: #fff; border-bottom: 2px solid var(--accent); background: #0d1117; }
+
+        .main-container { display: flex; flex: 1; overflow: hidden; position: relative; }
+        #editor-container { flex: 1; height: 100%; }
+        
+        /* Cửa sổ Preview & AI */
+        #side-panel { width: 40%; background: #fff; display: flex; flex-direction: column; border-left: 1px solid #30363d; transition: 0.3s; }
+        #preview-frame { flex: 1; border: none; }
+        
+        /* AI Chat Box */
+        #ai-chat { height: 150px; background: #161b22; border-top: 2px solid var(--ai-color); display: flex; flex-direction: column; padding: 10px; }
+        #ai-output { font-size: 12px; color: #d1d5db; overflow-y: auto; flex: 1; margin-bottom: 5px; }
+        #ai-input { background: #0d1117; border: 1px solid #30363d; color: #fff; padding: 5px; border-radius: 4px; }
+
+        /* Nút ẩn/hiện cho Mobile */
+        .mobile-toggle { position: fixed; bottom: 40px; right: 20px; background: var(--accent); border-radius: 50%; width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; z-index: 100; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
+
+        @media (max-width: 768px) {
+            #side-panel { position: absolute; right: -100%; width: 100%; height: 100%; z-index: 99; }
+            #side-panel.open { right: 0; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="tabs-wrapper">
+    <button class="tab-btn active" onclick="changeLang('html')">HTML</button>
+    <button class="tab-btn" onclick="changeLang('css')">CSS Emmet+</button>
+    <button class="tab-btn" onclick="changeLang('javascript')">JS</button>
+    <button class="tab-btn" onclick="changeLang('python')">Python</button>
+    <button class="tab-btn" onclick="changeLang('java')">Java</button>
+    <button class="tab-btn" onclick="changeLang('ruby')">Ruby</button>
+    <button class="tab-btn" onclick="changeLang('viet')">NGÔN NGỮ VIẾT 🇻🇳</button>
+</div>
+
+<div class="main-container">
+    <div id="editor-container"></div>
+    
+    <div id="side-panel" id="sidePanel">
+        <iframe id="preview-frame"></iframe>
+        <div id="ai-chat">
+            <div style="color:var(--ai-color); font-weight:bold; font-size:11px;">GEMINI AI ASSISTANT</div>
+            <div id="ai-output">Chào bạn! Tôi có thể giúp bạn viết code Tiếng Việt hoặc debug lỗi. Hãy nhập yêu cầu bên dưới.</div>
+            <input type="text" id="ai-input" placeholder="Hỏi AI..." onkeypress="askAI(event)">
+        </div>
+    </div>
+</div>
+
+<div class="mobile-toggle" onclick="togglePreview()">👁️</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.36.1/min/vs/loader.min.js"></script>
+<script src="https://unpkg.com/emmet-monaco-es/dist/emmet-monaco.min.js"></script>
+
+<script>
+    let editor;
+    let currentLang = 'html';
+    const codes = {
+        html: '!',
+        css: '/* Gõ "df" nhấn Tab sẽ ra display:flex */\n.box {\n  df\n}',
+        javascript: 'console.log("Hello JS");',
+        python: 'print("Chào Python")',
+        java: 'public class Main {\n  public static void main(String[] args) {\n    System.out.println("Hello Java");\n  }\n}',
+        ruby: 'puts "Hello Ruby"',
+        viet: '// Emmet Viết: gõ "hiện" + Tab -> hiển thị\n// gõ "nếu" + Tab -> cấu trúc điều kiện\n\nhiện("Chào bạn đến với ngôn ngữ Viết!")'
+    };
+
+    require.config({ paths: { 'vs': 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.36.1/min/vs' }});
+    require(['vs/editor/editor.main'], function() {
+        editor = monaco.editor.create(document.getElementById('editor-container'), {
+            value: codes.html,
+            language: 'html',
+            theme: 'vs-dark',
+            automaticLayout: true,
+            fontSize: 15,
+            minimap: { enabled: false },
+            wordWrap: "on"
+        });
+
+        // KÍCH HOẠT EMMET SIÊU CẤP
+        emmetMonaco.emmetHTML(monaco);
+        emmetMonaco.emmetCSS(monaco); // Kích hoạt Emmet cho CSS (df, db, m10, p20...)
+
+        // CHẾ EMMET CHO NGÔN NGỮ VIẾT
+        monaco.languages.registerCompletionItemProvider('javascript', { // Mượn core JS cho Viết
+            provideCompletionItems: (model, position) => {
+                const text = model.getLineContent(position.lineNumber);
+                if (currentLang !== 'viet') return { suggestions: [] };
+                
+                const suggestions = [
+                    { label: 'hiện', kind: monaco.languages.CompletionItemKind.Snippet, insertText: 'hiển_thị("${1:nội dung}");', documentation: 'Lệnh xuất màn hình' },
+                    { label: 'nếu', kind: monaco.languages.CompletionItemKind.Snippet, insertText: 'nếu (${1:điều kiện}) {\n\t${2:thực thi}\n}', documentation: 'Cấu trúc nếu...thì' },
+                    { label: 'vòng', kind: monaco.languages.CompletionItemKind.Snippet, insertText: 'vòng_lặp (biến i = 0; i < 10; i++) {\n\t${1}\n}', documentation: 'Vòng lặp thuần Việt' }
+                ];
+                return { suggestions };
+            }
+        });
+
+        editor.onDidChangeModelContent(() => {
+            codes[currentLang] = editor.getValue();
+            updatePreview();
+        });
+    });
+
+    function changeLang(lang) {
+        currentLang = lang;
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        event.target.classList.add('active');
+        
+        const monacoLang = (lang === 'viet') ? 'javascript' : lang;
+        monaco.editor.setModelLanguage(editor.getModel(), monacoLang);
+        editor.setValue(codes[lang]);
+    }
+
+    function updatePreview() {
+        const frame = document.getElementById('preview-frame');
+        if(['html','css','javascript'].includes(currentLang)) {
+            const content = `${codes.html} <style>${codes.css}</style> <script>${codes.javascript}<\/script>`;
+            frame.srcdoc = content;
+        } else {
+            frame.srcdoc = `<body style="background:#000;color:#0f0;padding:20px;font-family:monospace;">
+                > Đang thực thi ${currentLang.toUpperCase()}...<br><br>
+                ${codes[currentLang].replace(/\n/g, '<br>')}
+                <br><br><span style="color:white">-- Kết quả giả lập --</span>
+            </body>`;
+        }
+    }
+
+    function togglePreview() {
+        document.getElementById('side-panel').classList.toggle('open');
+    }
+
+    function askAI(e) {
+        if(e.key === 'Enter') {
+            const input = document.getElementById('ai-input');
+            const output = document.getElementById('ai-output');
+            const question = input.value.toLowerCase();
+            
+            output.innerHTML += `<div style="color:#fff">> Bạn: ${input.value}</div>`;
+            
+            // Logic AI phản hồi nhanh (Giả lập trí tuệ nhân tạo)
+            let botRep = "Tôi đang suy nghĩ về mã " + currentLang + " của bạn...";
+            if(question.includes('html')) botRep = "Để tạo khung HTML chuẩn, bạn chỉ cần gõ '!' rồi nhấn Tab nhé!";
+            if(question.includes('viết')) botRep = "Ngôn ngữ Viết rất hay! Hãy thử gõ 'hiện' để in dữ liệu.";
+            
+            setTimeout(() => {
+                output.innerHTML += `<div style="color:var(--ai-color)">AI: ${botRep}</div>`;
+                output.scrollTop = output.scrollHeight;
+            }, 500);
+            
+            input.value = '';
+        }
+    }
+</script>
+</body>
+</html>
